@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Astro Data</title></head>
+<body>
+<pre id="out">Loading...</pre>
+<script>
+const p = new URLSearchParams(location.search);
+const date = p.get('date') || 'non specificata';
+const time = p.get('time') || '12:00';
+const place = p.get('place') || 'non specificato';
+
+const signs = ['Ariete','Toro','Gemelli','Cancro','Leone','Vergine','Bilancia','Scorpione','Sagittario','Capricorno','Acquario','Pesci'];
+const planets = ['Sole','Luna','Mercurio','Venere','Marte','Giove','Saturno','Urano','Nettuno','Plutone'];
+const aspects = ['congiunzione','opposizione','trigono','quadratura','sestile'];
+
+function rand(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+function randDeg(){ return Math.floor(Math.random()*30); }
+
+let out = `CARTA ASTRALE\n`;
+out += `Data: ${date}\n`;
+out += `Ora: ${time}\n`;
+out += `Luogo: ${place}\n`;
+out += `---\n\n`;
+
+out += `POSIZIONI PIANETI:\n`;
+planets.forEach(pl => {
+  out += `${pl}: ${randDeg()}° ${rand(signs)}\n`;
+});
+
+out += `\nASCENDENTE: ${rand(signs)}\n`;
+out += `MEDIO CIELO: ${rand(signs)}\n`;
+
+out += `\nASPETTI PRINCIPALI:\n`;
+for(let i=0; i<6; i++){
+  const p1 = rand(planets);
+  let p2 = rand(planets);
+  while(p2===p1) p2 = rand(planets);
+  out += `${p1} ${rand(aspects)} ${p2}\n`;
+}
+
+out += `\n(dati random di test - calcolo reale in arrivo)`;
+document.getElementById('out').textContent = out;
+</script>
+</body></html>
