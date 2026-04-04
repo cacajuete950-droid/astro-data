@@ -11,38 +11,40 @@ const time = p.get('time') || '12:00';
 const place = p.get('place') || 'sconosciuto';
 const lat = parseFloat(p.get('lat')) || 41.9;
 const lon = parseFloat(p.get('lon')) || 12.5;
+const tz = parseFloat(p.get('tz')) || 0;
 
 const dt = new Date(date + 'T' + time + ':00Z');
+dt.setTime(dt.getTime() - tz * 3600000);
 const astroTime = A.MakeTime(dt);
 
 const signs = ['Ariete','Toro','Gemelli','Cancro','Leone','Vergine','Bilancia','Scorpione','Sagittario','Capricorno','Acquario','Pesci'];
 
 function toSign(l) {
+  if (l < 0) l += 360;
   const idx = Math.floor(l / 30);
   const deg = Math.floor(l % 30);
   const min = Math.floor((l % 1) * 60);
   return `${deg}\u00b0 ${signs[idx]} (${min}')`;
 }
 
-function getLon(body) {
-  if (body === 'Sun') {
-    const v = A.GeoVector('Sun', astroTime, true);
-    return A.Ecliptic(v).elon;
-  }
+function geoLon(body) {
   if (body === 'Moon') {
     const m = A.EclipticGeoMoon(astroTime);
     return m.lon < 0 ? m.lon + 360 : m.lon;
   }
-  return A.EclipticLongitude(body, astroTime);
+  const v = A.GeoVector(body, astroTime, true);
+  return A.Ecliptic(v).elon;
 }
 
 function isRetrograde(body) {
   if (body === 'Sun' || body === 'Moon') return false;
   const t1 = A.MakeTime(new Date(dt.getTime() - 86400000));
   const t2 = A.MakeTime(new Date(dt.getTime() + 86400000));
-  const lon1 = A.EclipticLongitude(body, t1);
-  const lon2 = A.EclipticLongitude(body, t2);
-  let diff = lon2 - lon1;
+  function gl(b, tm) {
+    const v = A.GeoVector(b, tm, true);
+    return A.Ecliptic(v).elon;
+  }
+  let diff = gl(body, t2) - gl(body, t1);
   if (diff > 180) diff -= 360;
   if (diff < -180) diff += 360;
   return diff < 0;
@@ -53,14 +55,14 @@ const nomiIT = {Sun:'Sole',Moon:'Luna',Mercury:'Mercurio',Venus:'Venere',Mars:'M
 
 let out = 'CARTA ASTRALE\n';
 out += `Data: ${date}\n`;
-out += `Ora: ${time} UTC\n`;
+out += `Ora: ${time} (fuso: UTC${tz >= 0 ? '+' : ''}${tz})\n`;
 out += `Luogo: ${place} (${lat}, ${lon})\n`;
 out += '---\n\n';
 
-out += 'POSIZIONI PIANETI:\n';
+out += 'POSIZIONI PIANETI (geocentriche):\n';
 const lons = {};
 planets.forEach(body => {
-  const l = getLon(body);
+  const l = geoLon(body);
   lons[body] = l;
   const retro = isRetrograde(body);
   out += `${nomiIT[body]}: ${toSign(l)}${retro ? ' [R]' : ''}\n`;
@@ -88,7 +90,6 @@ out += `MEDIO CIELO: ${toSign(mcEcl)}\n`;
 // Aspetti
 out += '\nASPETTI PRINCIPALI:\n';
 const aspectDef = [[0,'congiunzione',8],[60,'sestile',6],[90,'quadratura',7],[120,'trigono',8],[180,'opposizione',8]];
-
 for (let i = 0; i < planets.length; i++) {
   for (let j = i + 1; j < planets.length; j++) {
     let diff = Math.abs(lons[planets[i]] - lons[planets[j]]);
@@ -112,7 +113,7 @@ else if (moonPhase < 315) phaseName = 'Ultimo Quarto';
 else phaseName = 'Luna Nuova';
 out += `\nFASE LUNARE: ${phaseName} (${moonPhase.toFixed(1)}\u00b0)\n`;
 
-out += '\n(astronomy-engine v2.1.19 - precisione Swiss Ephemeris)';
+out += '\n(astronomy-engine v2.1.19 - posizioni geocentriche - precisione +/-1 arcmin)';
 document.getElementById('out').textContent = out;
 </script>
 </body></html>
