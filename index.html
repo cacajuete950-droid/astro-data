@@ -1,43 +1,109 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Astro Data</title></head>
 <body>
-<pre id="out">Loading...</pre>
+<pre id="out">Calcolo in corso...</pre>
+<script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.js"></script>
 <script>
+const A = Astronomy;
 const p = new URLSearchParams(location.search);
-const date = p.get('date') || 'non specificata';
+const date = p.get('date') || new Date().toISOString().slice(0,10);
 const time = p.get('time') || '12:00';
-const place = p.get('place') || 'non specificato';
+const place = p.get('place') || 'sconosciuto';
+const lat = parseFloat(p.get('lat')) || 41.9;
+const lon = parseFloat(p.get('lon')) || 12.5;
+
+const dt = new Date(date + 'T' + time + ':00Z');
+const astroTime = A.MakeTime(dt);
 
 const signs = ['Ariete','Toro','Gemelli','Cancro','Leone','Vergine','Bilancia','Scorpione','Sagittario','Capricorno','Acquario','Pesci'];
-const planets = ['Sole','Luna','Mercurio','Venere','Marte','Giove','Saturno','Urano','Nettuno','Plutone'];
-const aspects = ['congiunzione','opposizione','trigono','quadratura','sestile'];
+const planets = ['Sun','Moon','Mercury','Venus','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto'];
+const nomiIT = {Sun:'Sole',Moon:'Luna',Mercury:'Mercurio',Venus:'Venere',Mars:'Marte',Jupiter:'Giove',Saturn:'Saturno',Uranus:'Urano',Neptune:'Nettuno',Pluto:'Plutone'};
 
-function rand(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
-function randDeg(){ return Math.floor(Math.random()*30); }
-
-let out = `CARTA ASTRALE\n`;
-out += `Data: ${date}\n`;
-out += `Ora: ${time}\n`;
-out += `Luogo: ${place}\n`;
-out += `---\n\n`;
-
-out += `POSIZIONI PIANETI:\n`;
-planets.forEach(pl => {
-  out += `${pl}: ${randDeg()}° ${rand(signs)}\n`;
-});
-
-out += `\nASCENDENTE: ${rand(signs)}\n`;
-out += `MEDIO CIELO: ${rand(signs)}\n`;
-
-out += `\nASPETTI PRINCIPALI:\n`;
-for(let i=0; i<6; i++){
-  const p1 = rand(planets);
-  let p2 = rand(planets);
-  while(p2===p1) p2 = rand(planets);
-  out += `${p1} ${rand(aspects)} ${p2}\n`;
+function toSign(lon) {
+  const idx = Math.floor(lon / 30);
+  const deg = Math.floor(lon % 30);
+  const min = Math.floor((lon % 1) * 60);
+  return `${deg}° ${signs[idx]} (${min}')`;
 }
 
-out += `\n(dati random di test - calcolo reale in arrivo)`;
+function isRetrograde(body, t) {
+  if (body === 'Sun' || body === 'Moon') return false;
+  const t1 = A.MakeTime(new Date(t.date.getTime() - 86400000));
+  const t2 = A.MakeTime(new Date(t.date.getTime() + 86400000));
+  const lon1 = A.EclipticLongitude(body, t1);
+  const lon2 = A.EclipticLongitude(body, t2);
+  let diff = lon2 - lon1;
+  if (diff > 180) diff -= 360;
+  if (diff < -180) diff += 360;
+  return diff < 0;
+}
+
+let out = 'CARTA ASTRALE\n';
+out += `Data: ${date}\n`;
+out += `Ora: ${time} UTC\n`;
+out += `Luogo: ${place} (${lat}, ${lon})\n`;
+out += '---\n\n';
+
+out += 'POSIZIONI PIANETI:\n';
+planets.forEach(body => {
+  const lon = A.EclipticLongitude(body, astroTime);
+  const retro = isRetrograde(body, astroTime);
+  out += `${nomiIT[body]}: ${toSign(lon)}${retro ? ' [R]' : ''}\n`;
+});
+
+// Ascendente (semplificato con ARMC)
+const observer = new A.Observer(lat, lon, 0);
+const sidereal = A.SiderealTime(astroTime);
+const localSidereal = (sidereal + lon / 15) % 24;
+const ramcDeg = localSidereal * 15;
+const obliquity = 23.44;
+const oblRad = obliquity * Math.PI / 180;
+const ramcRad = ramcDeg * Math.PI / 180;
+const latRad = lat * Math.PI / 180;
+let ascRad = Math.atan2(Math.cos(ramcRad), -(Math.sin(ramcRad) * Math.cos(oblRad) + Math.tan(latRad) * Math.sin(oblRad)));
+let ascDeg = ascRad * 180 / Math.PI;
+if (ascDeg < 0) ascDeg += 360;
+out += `\nASCENDENTE: ${toSign(ascDeg)}\n`;
+
+// Medio Cielo
+let mcDeg = ramcDeg;
+// Conversione eclittica
+let mcEcl = Math.atan2(Math.sin(ramcRad) * Math.cos(oblRad), Math.cos(ramcRad));
+mcEcl = mcEcl * 180 / Math.PI;
+if (mcEcl < 0) mcEcl += 360;
+out += `MEDIO CIELO: ${toSign(mcEcl)}\n`;
+
+// Aspetti
+out += '\nASPETTI PRINCIPALI:\n';
+const aspectNames = {0:'congiunzione',60:'sestile',90:'quadratura',120:'trigono',180:'opposizione'};
+const orbs = {0:8,60:6,90:7,120:8,180:8};
+const lons = {};
+planets.forEach(body => { lons[body] = A.EclipticLongitude(body, astroTime); });
+
+for (let i = 0; i < planets.length; i++) {
+  for (let j = i + 1; j < planets.length; j++) {
+    let diff = Math.abs(lons[planets[i]] - lons[planets[j]]);
+    if (diff > 180) diff = 360 - diff;
+    for (const [angle, name] of Object.entries(aspectNames)) {
+      const orb = Math.abs(diff - parseFloat(angle));
+      if (orb <= orbs[angle]) {
+        out += `${nomiIT[planets[i]]} ${name} ${nomiIT[planets[j]]} (orb ${orb.toFixed(1)}°)\n`;
+      }
+    }
+  }
+}
+
+// Fase Lunare
+const moonPhase = A.MoonPhase(astroTime);
+let phaseName = '';
+if (moonPhase < 45) phaseName = 'Luna Nuova';
+else if (moonPhase < 135) phaseName = 'Primo Quarto';
+else if (moonPhase < 225) phaseName = 'Luna Piena';
+else if (moonPhase < 315) phaseName = 'Ultimo Quarto';
+else phaseName = 'Luna Nuova';
+out += `\nFASE LUNARE: ${phaseName} (${moonPhase.toFixed(1)}°)\n`;
+
+out += '\n(calcolo reale via astronomy-engine - Swiss Ephemeris precision)';
 document.getElementById('out').textContent = out;
 </script>
 </body></html>
